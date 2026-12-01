@@ -33,17 +33,6 @@ const PASSWORD = "Prueba-" + Math.random().toString(36).slice(2) + "A1!";
 
 // Cliente con la clave secreta (service_role): se salta la RLS. Solo para
 // preparar y limpiar datos de prueba, nunca para las comprobaciones.
-// DIAGNÓSTICO TEMPORAL: registra la longitud y las posiciones de caracteres
-// fuera de rango de byte (p. ej. un BOM U+FEFF) en cada variable. No muestra
-// los valores. Se quitará cuando quede claro el origen del BOM en CI.
-for (const [nombre, valor] of Object.entries({ url, publishableKey, secretKey })) {
-  const fuera: number[] = [];
-  for (let i = 0; i < valor.length; i++) {
-    if (valor.charCodeAt(i) > 255) fuera.push(i);
-  }
-  console.log(`[diag] ${nombre}: longitud=${valor.length} fuera_de_rango=[${fuera.join(",")}]`);
-}
-
 const admin = createClient(url, secretKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
