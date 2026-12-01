@@ -12,30 +12,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-// Limpia un valor de entorno: quita cualquier BOM (U+FEFF) u otro carácter
-// fuera del rango de byte, que rompería los encabezados HTTP (ByteString).
-// Según el origen (p. ej. un secret de CI), el valor puede llegar con un BOM.
-// Avisa en qué posición estaba el carácter raro, sin mostrar el valor.
-function limpiarEnv(nombre: string, valor: string | undefined): string {
-  const v = valor ?? "";
-  const raros: string[] = [];
-  for (let i = 0; i < v.length; i++) {
-    if (v.charCodeAt(i) > 255) {
-      raros.push(`${i}:U+${v.charCodeAt(i).toString(16).toUpperCase()}`);
-    }
-  }
-  if (raros.length > 0) {
-    console.warn(`[prueba] ${nombre} traía caracteres fuera de rango en ${raros.join(", ")}; se limpian.`);
-  }
-  return v.replace(/﻿/g, "").trim();
-}
-
-const url = limpiarEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL);
-const publishableKey = limpiarEnv(
-  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-);
-const secretKey = limpiarEnv("SUPABASE_SECRET_KEY", process.env.SUPABASE_SECRET_KEY);
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const secretKey = process.env.SUPABASE_SECRET_KEY;
 
 if (!url || !publishableKey || !secretKey) {
   throw new Error(
