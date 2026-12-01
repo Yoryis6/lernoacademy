@@ -1,0 +1,47 @@
+name: Pruebas
+
+# Corre el linter y las pruebas en cada envío a main y en cada pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Solo lectura del repositorio: el flujo no necesita escribir nada.
+permissions:
+  contents: read
+
+# Evita que dos ejecuciones se pisen con los datos de prueba de Supabase: la
+# segunda espera a que termine la primera (no se cancela).
+concurrency:
+  group: pruebas-supabase
+  cancel-in-progress: false
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Linter (ESLint)
+        # En Next.js 16 el linter NO corre dentro de "next build": se ejecuta aparte.
+        run: npm run lint
+
+      - name: Pruebas (Vitest)
+        # La prueba de RLS habla con Supabase: las claves llegan por "secrets",
+        # nunca escritas en el repositorio.
+        run: npm test
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}

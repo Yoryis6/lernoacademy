@@ -7,9 +7,10 @@ Reglas del proyecto para Claude Code. **Léelo completo antes de cualquier tarea
 ## 1. Regla de inicio
 
 1. Lee este archivo, `README.md`, `docs/ROADMAP.md` y `docs/DECISIONS.md`.
-2. Trabaja solo en la fase activa de `docs/ROADMAP.md`. Si la tarea pertenece a otra fase, avisa antes de seguir.
-3. Si una tarea necesita un dato marcado **«por definir con el usuario»**, pregúntalo; no lo supongas.
-4. La propuesta vigente es `Lerno Academy.docx` (versión 2.1). La carpeta `propuesta-1.0/` es histórica: no se sigue.
+2. Antes de escribir código de Next.js, lee también `AGENTS.md` de la raíz: Next.js 16 tiene cambios que rompen compatibilidad y ese archivo indica dónde consultar su documentación (`node_modules/next/dist/docs/`). `AGENTS.md` lo genera y re-crea `next dev`, así que no lo borres.
+3. Trabaja solo en la fase activa de `docs/ROADMAP.md`. Si la tarea pertenece a otra fase, avisa antes de seguir.
+4. Si una tarea necesita un dato marcado **«por definir con el usuario»**, pregúntalo; no lo supongas.
+5. La propuesta vigente es `Lerno Academy.docx` (versión 2.1). La carpeta `propuesta-1.0/` es histórica: no se sigue.
 
 ---
 
