@@ -1,0 +1,45 @@
+# Dependencias
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+
+# Compilación y salida de Next.js
+/.next/
+/out/
+/build
+/dist
+
+# Variables de entorno (NUNCA se suben: contienen claves)
+.env
+.env.local
+.env.*.local
+.env*.local
+
+# Registros y archivos temporales
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Pruebas y cobertura
+/coverage
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
+
+# Caché de herramientas
+*.tsbuildinfo
+next-env.d.ts
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Supabase (claves y temporales locales)
+.branches
+.temp
