@@ -1,26 +1,53 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Sistema visual de Lerno Academy (ver CLAUDE.md § «Estilo visual»).
+   Ambiente claro, tranquilo y amable. Tema claro (sin modo oscuro). */
+@theme {
+  /* Colores con significado fijo en todo el sitio */
+  --color-azul-principal: #1f4fbf; /* botones, enlaces, menú activo */
+  --color-verde-acierto: #157347; /* paso correcto, dominio alcanzado */
+  --color-amarillo-pista: #f2b705; /* fondo de pistas (texto oscuro) */
+  --color-rojo-amable: #b42318; /* error en un paso, con explicación */
+  --color-violeta: #7c3aed; /* programación e inglés */
+  --color-texto: #1e293b; /* títulos y texto */
+  --color-texto-secundario: #475569; /* notas y ayudas */
+  --color-fondo: #f8fafc; /* fondo general */
+  --color-tarjeta: #ffffff; /* tarjetas */
+
+  /* Esquinas */
+  --radius-tarjeta: 12px;
 }
 
+/* Tipografías conectadas con next/font (variables puestas en <html>). */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-titulo: var(--fuente-titulo); /* Nunito */
+  --font-texto: var(--fuente-texto); /* Atkinson Hyperlegible */
+  --font-codigo: var(--fuente-codigo); /* JetBrains Mono */
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-fondo);
+  color: var(--color-texto);
+  font-family: var(--font-texto);
+  font-size: 17px; /* celular */
+  line-height: 1.6;
+}
+
+/* Computador */
+@media (min-width: 768px) {
+  body {
+    font-size: 18px;
+  }
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-titulo);
+  font-weight: 700;
+  color: var(--color-texto);
+}
+
+a {
+  color: var(--color-azul-principal);
 }
