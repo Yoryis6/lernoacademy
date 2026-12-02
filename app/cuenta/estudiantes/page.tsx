@@ -13,6 +13,7 @@
 import { Suspense } from "react";
 import { createServerSupabaseClient } from "@/lib/supabase-servidor";
 import FormularioEstudiante from "@/componentes/FormularioEstudiante";
+import CambiarContrasenaEstudiante from "@/componentes/CambiarContrasenaEstudiante";
 
 export default function PaginaEstudiantes() {
   return (
@@ -56,9 +57,10 @@ async function ContenidoEstudiantes() {
     .maybeSingle();
 
   // c. Estudiantes de la familia. La RLS ya limita la lista a su familia.
+  //    Se incluye el id para poder cambiarle la contraseña a cada uno.
   const { data: estudiantes } = await supabase
     .from("perfiles")
-    .select("apodo, grado")
+    .select("id, apodo, grado")
     .eq("rol", "estudiante");
 
   const listaEstudiantes = estudiantes ?? [];
@@ -90,17 +92,23 @@ async function ContenidoEstudiantes() {
         <h2 className="font-titulo text-xl text-texto">Tus estudiantes</h2>
         {listaEstudiantes.length > 0 ? (
           <ul className="mt-3 flex flex-col gap-2">
-            {listaEstudiantes.map((estudiante, indice) => (
+            {listaEstudiantes.map((estudiante) => (
               <li
-                key={indice}
-                className="flex items-center justify-between rounded-xl bg-fondo px-3 py-3"
+                key={estudiante.id}
+                className="flex flex-col rounded-xl bg-fondo px-3 py-3"
               >
-                <span className="font-titulo text-texto">
-                  {estudiante.apodo}
-                </span>
-                <span className="text-texto-secundario">
-                  {estudiante.grado}
-                </span>
+                <div className="flex items-center justify-between">
+                  <span className="font-titulo text-texto">
+                    {estudiante.apodo}
+                  </span>
+                  <span className="text-texto-secundario">
+                    {estudiante.grado}
+                  </span>
+                </div>
+                <CambiarContrasenaEstudiante
+                  estudianteId={estudiante.id}
+                  apodo={estudiante.apodo}
+                />
               </li>
             ))}
           </ul>
