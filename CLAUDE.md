@@ -162,5 +162,15 @@ Plan del sitio web en siete pasos: 1) plano del sitio (hecho, resumido en la sec
 
 ## 7. Estado actual
 
-- **Fase activa:** 0 · Base técnica (no iniciada). Aún no hay código.
-- **Por definir con el usuario:** dominio y marca; edad mínima (propuesta: 10 años); límite diario (propuesta: 15); proveedor de IA de la Fase 2.
+- **Fase activa:** 0 · Base técnica (**en curso**).
+- **Hecho y verificado (CI en verde):**
+  - Bloque A: repositorio (privado `Yoryis6/lernoacademy`) y esqueleto Next.js 16 + TypeScript + Tailwind v4.
+  - Bloque B: Supabase con `familias`, `perfiles`, `materias`, RLS, funciones `security definer` y permisos por columna (migraciones 0001–0003).
+  - Bloque C: cuenta familiar completa (registro atómico del adulto, crear estudiante, ingreso del estudiante con código de familia + apodo, cambio de contraseña por el adulto, cambio de sesión), con la base visual de `CLAUDE.md`.
+  - Bloque D1/D3/D4: Vitest, prueba de aislamiento RLS y GitHub Actions en cada envío.
+- **Falta para cerrar la Fase 0:**
+  1. Verificar en el navegador los criterios 2 y 3 (registro + verificación de correo + crear estudiante + ingreso del estudiante + cambio de sesión).
+  2. **D2 · Playwright:** prueba E2E del ingreso del estudiante y el cambio de sesión (con un adulto de prueba ya confirmado), sumada a la CI.
+  3. **Auditoría de `seguridad`** sin hallazgos críticos (rutas, claves, RLS y manejo de sesión).
+  4. **Cierre con `qa`:** completar `docs/EVIDENCIAS/etapa-0.md` y marcarlo «Aprobado».
+- **Por definir con el usuario:** dominio y marca; edad mínima (propuesta: 10 años); límite diario (propuesta: 15); proveedor de IA de la Fase 2; servidor de correo propio para la Fase 2 (p. ej. Brevo).
