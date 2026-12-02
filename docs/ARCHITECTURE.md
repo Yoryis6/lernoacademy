@@ -314,4 +314,222 @@ El usuario puede aprobar por sub-bloques, no todo de una vez:
 
 ---
 
-**Requiere aprobación del usuario.** Este plan no se implementa hasta que el usuario apruebe, como mínimo, la decisión del flujo de autenticación del estudiante (sección 3.1) y el repositorio público (sección 3.2).
+## 10. Bloque C — Cuenta familiar (plan)
+
+Esta sección amplía y reemplaza el esbozo breve de los pasos C1–C3 de la sección 7. Parte de lo ya hecho y verde: los bloques A, B y D están implementados; existen las tablas `familias`, `perfiles` y `materias` con RLS; las funciones `privado.familia_actual()` y `privado.es_adulto()`; los permisos por columna; e `INSERT`/`DELETE`/`TRUNCATE` revocados a `anon` y `authenticated` (esas operaciones se hacen desde el servidor con la clave secreta, que se salta la RLS). Clientes ya existentes: `lib/supabase-navegador.ts`, `lib/supabase-servidor.ts`, `lib/supabase-administrador.ts` y `proxy.ts`.
+
+**Nota sobre la interfaz:** en la Fase 0 los formularios son sencillos y funcionales, con textos en español. El pulido visual y los textos definitivos los hará el `disenador` en la Fase 1.
+
+### 10.1 Idea general de cada parte
+
+- **Registro del adulto:** correo real verificado por Supabase. La casilla de política de datos se valida **en el servidor**. La familia y el perfil del adulto se crean de forma atómica (todo o nada).
+- **Estudiante:** lo crea el adulto desde su panel. El servidor usa la clave secreta para crear la cuenta de Auth con correo sintético ya confirmado y el perfil con `rol = 'estudiante'`.
+- **Inicio de sesión del estudiante:** con **código de familia + apodo** (nunca escribe el correo sintético) y su contraseña.
+- **El adulto** puede cambiar la contraseña de un estudiante de su familia.
+- **Cambio de sesión** estudiante → adulto: pide la contraseña del adulto.
+
+### 10.2 Atomicidad del registro del adulto (punto 1)
+
+El registro toca tres sitios: `auth.users` (lo gestiona la API de Auth), `familias` y `perfiles` (tablas SQL). Un `INSERT` en dos tablas SQL puede ir en una sola transacción; la creación del usuario de Auth **no**, porque ocurre por la API de Auth (`signUp`), fuera de cualquier transacción SQL. Por eso se combinan dos mecanismos:
+
+1. **Una RPC «security definer» para la parte SQL.** Función `public.crear_familia_con_adulto(p_adulto_id uuid, p_nombre_familia text, p_apodo text, p_politica_aceptada_en timestamptz)` que, en **una sola transacción**, inserta la fila en `familias` (incluido el `codigo` generado) y la fila en `perfiles` del adulto (con `politica_aceptada_en`). Si algo falla, la transacción revierte y no queda ni familia ni perfil sueltos. Va en el esquema **`public`** (no `privado`): el investigador confirmó que `supabase.rpc()` solo alcanza esquemas expuestos (`public`/`graphql_public`) y una función en `privado` da error `PGRST106`. Se marca `security definer` y se protege revocando `EXECUTE` a `PUBLIC`, `anon` y `authenticated`, y concediéndolo solo a `service_role`; así únicamente el servidor con la clave secreta la ejecuta.
+2. **Compensación para el límite con Auth.** El servidor llama primero a `signUp` (crea el usuario y envía el correo de verificación) y luego a la RPC. **Si la RPC falla, el servidor borra el usuario recién creado** con la clave secreta, para no dejar un adulto en `auth.users` sin familia ni perfil.
+
+**Recomendación:** usar las dos (RPC + compensación), porque ningún mecanismo por sí solo cubre el límite entre Auth y las tablas SQL. La RPC garantiza que familia y perfil nunca queden a medias; la compensación garantiza que no quede un usuario de Auth huérfano.
+
+Flujo del paso de registro:
+1. El navegador envía correo, contraseña y la casilla de política a la ruta de servidor.
+2. La ruta valida en el servidor: casilla de política marcada (si no, rechaza), apodo de 2 a 30 caracteres que **no empiece por «prueba»**, correo con formato válido.
+3. La ruta llama a `signUp` (cliente de servidor), que crea el usuario y dispara el correo de verificación de Supabase.
+4. La ruta llama a la RPC con el `id` devuelto, el apodo, el nombre de familia y la marca de tiempo de aceptación de la política.
+5. Si la RPC falla, la ruta borra el usuario de Auth y devuelve error. Si todo va bien, pide al adulto revisar su correo.
+
+El adulto solo puede iniciar sesión cuando confirma el correo (comportamiento normal de Supabase). *A verificar por el investigador:* que `signUp` devuelve el `id` del usuario antes de confirmar y que `admin.auth.admin.deleteUser` borra en cascada la fila de `auth.users` (el perfil cae por el `on delete cascade` ya existente).
+
+### 10.3 Inicio de sesión del estudiante: código de familia + apodo (punto 4)
+
+El apodo no es único entre familias (dos familias pueden tener un «Pato»). Para que el estudiante no tenga que escribir el correo sintético, se identifica con **código de familia + apodo**.
+
+**Opción recomendada.** Cada familia tiene un **código corto** visible para el adulto (lo ve en su panel y se lo da al estudiante). El estudiante escribe código + apodo + contraseña. El servidor traduce ese par al correo sintético y hace `signInWithPassword`.
+
+- **Cómo se genera y guarda el código:** lo genera el servidor con la clave secreta al crear la familia (dentro de la RPC de registro o en la ruta de registro). Formato propuesto: 6 caracteres en mayúscula de un alfabeto sin símbolos ambiguos (sin `0`, `O`, `1`, `I`, `L`), por ejemplo `K7PM4Q`. Se guarda en `familias.codigo`. Si choca con uno existente (muy improbable), se reintenta.
+- **Restricciones de unicidad necesarias:** `familias.codigo` **único**; `perfiles(familia_id, apodo)` **único**. Así el par (código, apodo) apunta a un único estudiante.
+- **Cómo traduce el servidor (código + apodo → correo):**
+  1. Busca la familia por `codigo` (clave secreta).
+  2. Busca el perfil por `familia_id` + `apodo` + `rol = 'estudiante'`.
+  3. Obtiene el correo sintético del usuario de Auth a partir de `perfil.id` (que es el mismo `id` de `auth.users`).
+  4. Hace `signInWithPassword(correoSintetico, contraseña)` con el cliente de servidor, que abre la sesión por cookie.
+- *A verificar por el investigador:* la forma exacta de leer el correo del usuario desde el servidor con la clave secreta (p. ej. `admin.auth.admin.getUserById`) y su formato de respuesta.
+
+Esta opción exige una **migración nueva 0002** (ver 10.7). No se escribe el SQL definitivo todavía.
+
+### 10.4 Protección contra adivinar contraseñas (punto 5)
+
+- **Contraseña del estudiante:** longitud mínima propuesta de **8 caracteres** (se valida en el servidor al crear o cambiar la contraseña). Supabase trae un mínimo configurable (por defecto más corto). *A verificar por el investigador:* el mínimo por defecto y cómo se sube en el panel de Auth, y las opciones de exigencia de complejidad.
+- **Lo que ofrece Supabase de fábrica:** límite de longitud configurable y límite de frecuencia (rate limiting) en los endpoints de Auth, incluido `signInWithPassword`. *A verificar por el investigador:* los valores exactos de ese límite en el plan gratuito, porque pueden cambiar.
+- **Lo que añadimos nosotros:** como el ataque de fuerza bruta a un estudiante pasa obligatoriamente por **nuestra** ruta que traduce código + apodo → correo, esa ruta lleva su propio límite de intentos: tras N intentos fallidos (propuesta: 5) para un mismo (código, apodo) o una misma IP en una ventana corta (propuesta: 15 minutos), responde con espera y no vuelve a intentar el `signInWithPassword`. Implementación sencilla: una tabla `intentos_ingreso` (o un contador en memoria para el piloto) con conteo y marca de tiempo. Para el piloto en casa un contador en memoria basta; una tabla es mejor para la Fase 2.
+
+### 10.5 El adulto cambia la contraseña de un estudiante (punto 6)
+
+Ruta de servidor que:
+1. Lee la sesión (cliente de servidor) y comprueba que el llamante es adulto (`privado.es_adulto()`), y que el estudiante pertenece a su familia (`familia_id` del estudiante = `privado.familia_actual()` del adulto).
+2. Valida la nueva contraseña (mínimo 8).
+3. Cambia la contraseña con la clave secreta: `admin.auth.admin.updateUserById(estudianteId, { password })`.
+
+Si el llamante no es adulto o el estudiante es de otra familia, devuelve error y no cambia nada. *A verificar por el investigador:* firma exacta de `updateUserById`.
+
+### 10.6 Cambio de sesión estudiante → adulto (punto 7)
+
+Ruta de servidor que recibe el correo y la contraseña del adulto, hace `signInWithPassword` (revalidación con Supabase) y, si es correcta, abre la sesión del adulto (reemplaza la cookie de sesión). Si la contraseña es incorrecta, se queda en la sesión del estudiante. La contraseña del adulto **no se guarda** en el navegador; se pide cada vez.
+
+### 10.7 Migración 0002 (descripción, sin SQL final)
+
+Archivo: `supabase/migraciones/0002_codigo_familia.sql`.
+
+- **`familias.codigo`**: nueva columna `text`. Restricción **única**. Para las familias que ya existan se rellena con un código generado antes de volverla `not null`. Orden sugerido: (1) agregar la columna que admite nulos, (2) rellenar las filas existentes, (3) marcar `not null`, (4) agregar la restricción única.
+- **`perfiles(familia_id, apodo)`**: restricción **única** compuesta, para que el par (código de familia, apodo) sea inequívoco. *A verificar por el investigador:* que ninguna familia existente tenga ya dos perfiles con el mismo apodo (si los hubiera, habría que renombrar antes de crear la restricción).
+- **Permisos:** `familias.codigo` se escribe solo desde el servidor con la clave secreta (coherente con lo ya revocado a `authenticated`); el adulto puede **leer** el código de su familia por la política de lectura de `familias` que ya existe (ve la fila de su propia familia).
+
+El SQL definitivo se escribe en la implementación, tras aprobar esta descripción.
+
+### 10.8 Archivos del Bloque C
+
+Rutas propuestas (nombres de carpeta propias en español; `app/` lo exige Next.js):
+
+- `supabase/migraciones/0002_cuenta_familiar.sql` — migración descrita en 10.7, más la función `public.crear_familia_con_adulto(...)` (EXECUTE solo para `service_role`) y la tabla `intentos_ingreso`.
+- `lib/validaciones.ts` — validaciones compartidas: apodo (2–30, no empieza por «prueba»), longitud de contraseña, formato de correo, casilla de política.
+- `lib/codigo-familia.ts` — generación del código corto (alfabeto sin caracteres ambiguos).
+- `lib/limite-intentos.ts` — conteo y bloqueo temporal de intentos de ingreso del estudiante.
+- `app/cuenta/registro/page.tsx` — formulario de registro del adulto.
+- `app/api/cuenta/registro/route.ts` — ruta de servidor del registro (10.2).
+- `app/cuenta/estudiantes/page.tsx` — panel del adulto: lista y creación de estudiantes, muestra el código de familia.
+- `app/api/cuenta/estudiantes/route.ts` — ruta de servidor que crea el estudiante (10.3) con la clave secreta, verificando que el llamante es adulto de esa familia.
+- `app/api/cuenta/estudiantes/contrasena/route.ts` — ruta de servidor para que el adulto cambie la contraseña de un estudiante (10.5).
+- `app/ingresar/estudiante/page.tsx` — formulario de ingreso del estudiante (código + apodo + contraseña).
+- `app/api/sesion/estudiante/route.ts` — ruta de servidor que traduce código + apodo → correo y hace `signInWithPassword` (10.3 y 10.4).
+- `app/cuenta/cambiar/page.tsx` — formulario para volver a la sesión del adulto.
+- `app/api/sesion/adulto/route.ts` — ruta de servidor del cambio de sesión (10.6).
+- `pruebas/cuenta.test.ts` — pruebas del Bloque C (10.9).
+
+### 10.9 Pasos pequeños del Bloque C
+
+Cada paso indica objetivo, archivos, validaciones, a qué criterio de `docs/ROADMAP.md` apunta (Fase 0), cómo se verifica y riesgos.
+
+**Paso C1. Migración 0002 y RPC de registro.**
+- Objetivo: tener la columna `codigo`, las restricciones únicas y la función atómica `crear_familia_con_adulto`.
+- Archivos: `supabase/migraciones/0002_codigo_familia.sql`.
+- Apunta a: base de los criterios 2 y 3.
+- Verificación: la columna y las restricciones existen en el panel; una llamada de prueba a la RPC crea familia + perfil o revierte por completo.
+- Riesgos: apodos duplicados previos que impidan la restricción única (se revisa antes). Mitigación: paso previo de verificación del investigador (10.7).
+
+**Paso C2. Validaciones compartidas y utilidades.**
+- Objetivo: tener en un solo sitio las reglas (apodo, contraseña, política) y la generación del código.
+- Archivos: `lib/validaciones.ts`, `lib/codigo-familia.ts`, `lib/limite-intentos.ts`.
+- Apunta a: criterios 2 y 3.
+- Verificación: pruebas de unidad en Vitest (rechaza apodo «prueba…», apodo corto/largo, contraseña corta, política sin marcar).
+- Riesgos: validar solo en el navegador. Mitigación: estas utilidades se usan en el servidor.
+
+**Paso C3. Registro del adulto (atómico).**
+- Objetivo: adulto se registra, recibe correo de verificación, familia + perfil creados de forma atómica.
+- Archivos: `app/cuenta/registro/page.tsx`, `app/api/cuenta/registro/route.ts`.
+- Validaciones en el servidor: política marcada, apodo válido, correo válido; compensación si la RPC falla.
+- Apunta a: criterio 2.
+- Verificación: tras confirmar el correo, el adulto inicia sesión; en la base quedan una familia y un perfil de adulto con `politica_aceptada_en`. Prueba de que, si la RPC falla, no queda usuario de Auth huérfano.
+- Riesgos: avanzar sin aceptar la política. Mitigación: se valida en el servidor.
+
+**Paso C4. Crear estudiante desde el panel del adulto.**
+- Objetivo: el adulto crea un estudiante de su familia.
+- Archivos: `app/cuenta/estudiantes/page.tsx`, `app/api/cuenta/estudiantes/route.ts`.
+- Validaciones en el servidor: el llamante es adulto (`es_adulto()`) de esa familia; apodo 2–30 que no empiece por «prueba» y único en la familia; grado; año y mes de nacimiento (mes 1–12; año dentro del CHECK y «no futuro»); contraseña mínimo 8. Crea la cuenta con la clave secreta y correo sintético confirmado, y el perfil `rol = 'estudiante'`.
+- Apunta a: criterio 2.
+- Verificación: el adulto ve al estudiante y su código de familia; el estudiante existe en Auth confirmado.
+- Riesgos: que un no-adulto o un adulto ajeno llegue a crear. Mitigación: la verificación de rol y familia en el servidor, probada en C8.
+
+**Paso C5. Inicio de sesión del estudiante.**
+- Objetivo: el estudiante entra con código + apodo + contraseña.
+- Archivos: `app/ingresar/estudiante/page.tsx`, `app/api/sesion/estudiante/route.ts`.
+- Validaciones: traducir código + apodo → correo; aplicar el límite de intentos; `signInWithPassword`.
+- Apunta a: criterio 2.
+- Verificación: el estudiante inicia sesión y ve solo su perfil; contraseña incorrecta falla; tras N fallos, la ruta bloquea temporalmente.
+- Riesgos: fuga del correo sintético o del `id` en los mensajes de error. Mitigación: mensajes genéricos; nunca se devuelve el correo.
+
+**Paso C6. El adulto cambia la contraseña de un estudiante.**
+- Objetivo: restablecer la contraseña de un estudiante de la propia familia.
+- Archivos: `app/api/cuenta/estudiantes/contrasena/route.ts` (y botón en el panel de C4).
+- Validaciones: llamante adulto de esa familia; nueva contraseña mínimo 8; `updateUserById` con la clave secreta.
+- Apunta a: criterio 2.
+- Verificación: el estudiante entra con la contraseña nueva; un adulto no puede cambiar la de un estudiante ajeno.
+- Riesgos: cambio sobre estudiante ajeno. Mitigación: verificación de familia, probada en C8.
+
+**Paso C7. Cambio de sesión estudiante → adulto.**
+- Objetivo: volver a la sesión del adulto pidiendo su contraseña.
+- Archivos: `app/cuenta/cambiar/page.tsx`, `app/api/sesion/adulto/route.ts`.
+- Validaciones: revalidar con `signInWithPassword` del adulto.
+- Apunta a: criterio 3.
+- Verificación: sin la contraseña correcta no se sale de la sesión del estudiante.
+- Riesgos: guardar la contraseña. Mitigación: se pide cada vez, no se guarda.
+
+**Paso C8. Pruebas del Bloque C.**
+- Objetivo: cubrir los criterios 2 y 3 y los casos de abuso.
+- Archivos: `pruebas/cuenta.test.ts` (Vitest, entorno node, limpieza por dominio de prueba como en `pruebas/rls.test.ts`). Los recorridos de interfaz completos (formulario + verificación de correo) van a Playwright si hace falta.
+- Apunta a: criterios 2 y 3.
+- Verificación: `npm test` en verde.
+- Riesgos: la verificación de correo complica la prueba automática. Mitigación: usar un adulto de prueba ya confirmado con la clave secreta.
+
+### 10.10 Casos de prueba (puntos 8, criterios 2 y 3)
+
+Registro y atomicidad:
+- Rechaza el registro si la casilla de política no está marcada (validado en el servidor).
+- Rechaza apodo que empieza por «prueba».
+- Rechaza apodo de menos de 2 o más de 30 caracteres.
+- Registro correcto: quedan una familia (con `codigo`) y un perfil de adulto con `politica_aceptada_en`.
+- Si la RPC falla, no queda usuario de Auth huérfano (la compensación lo borra).
+
+Creación de estudiante (control de acceso):
+- Un **adulto** crea un estudiante de **su** familia: éxito.
+- Un **estudiante** no puede crear estudiantes: la ruta rechaza por no ser adulto.
+- Un **adulto** no puede crear un estudiante en una familia **ajena**: la ruta rechaza por familia distinta.
+- Rechaza apodo de estudiante duplicado dentro de la misma familia (restricción única).
+- Rechaza mes fuera de 1–12 y año en el futuro.
+
+Inicio de sesión del estudiante (criterio 2):
+- Código + apodo + contraseña correctos: inicia sesión y ve solo su perfil.
+- Contraseña incorrecta: falla sin revelar el correo.
+- Tras N intentos fallidos: la ruta bloquea temporalmente.
+- Dos familias con el mismo apodo: cada código entra a su propio estudiante.
+
+Contraseña por el adulto:
+- El adulto cambia la contraseña de un estudiante de su familia: el estudiante entra con la nueva.
+- El adulto no puede cambiar la de un estudiante de otra familia: rechazado.
+
+Cambio de sesión (criterio 3):
+- Con la contraseña correcta del adulto, se abre la sesión del adulto.
+- Con contraseña incorrecta, se permanece en la sesión del estudiante.
+
+### 10.11 Decisiones o datos que necesita el usuario
+
+1. **Longitud mínima de contraseña** (propuesta: 8) y si se exige mezcla de letras y números.
+2. **Límite de intentos del estudiante** (propuesta: 5 intentos por 15 minutos por código+apodo e IP).
+3. **Formato del código de familia** (propuesta: 6 caracteres en mayúscula, alfabeto sin ambiguos).
+4. **Dónde guardar el conteo de intentos en el piloto**: memoria (más simple) o tabla `intentos_ingreso` (mejor para Fase 2).
+5. **Mecanismo de atomicidad del registro**: confirmar RPC + compensación (recomendado).
+6. Confirmar que el correo integrado de Supabase alcanza para el piloto (ver `docs/DECISIONS.md`, decisión del servidor de correo).
+
+### 10.12 Orden de aprobación propuesto para el Bloque C
+
+1. Decisiones de 10.11 (sobre todo 1, 2, 3 y 5).
+2. Paso previo del investigador: valores exactos de Auth marcados «a verificar» y revisión de apodos duplicados existentes.
+3. Paso C1 (migración 0002 y RPC).
+4. Pasos C2 a C4 (validaciones, registro del adulto, crear estudiante).
+5. Pasos C5 a C7 (ingreso del estudiante, cambio de contraseña, cambio de sesión).
+6. Paso C8 (pruebas) y cierre.
+
+### 10.13 Riesgos del Bloque C
+
+- **Atomicidad imperfecta:** si la compensación (borrar el usuario de Auth) falla, puede quedar un usuario huérfano. Mitigación: registrar el fallo y una tarea de limpieza; mantener la RPC para que familia y perfil nunca queden a medias.
+- **Fuga de datos en errores de ingreso:** un mensaje que revele el correo sintético o la existencia del apodo ayudaría a un atacante. Mitigación: mensajes genéricos.
+- **Detalles de Supabase sin confirmar:** mínimo de contraseña, límites de frecuencia y firmas de `admin.auth.admin.*` deben verificarse antes de implementar; están marcados «a verificar por el investigador».
+- **Correo de verificación en pruebas:** complica las pruebas automáticas; se usa un adulto de prueba ya confirmado.
+- **Apodos duplicados previos:** bloquearían la restricción única de `perfiles(familia_id, apodo)`; se revisa antes de la migración.
+
+**Requiere aprobación del usuario.** El Bloque C no se implementa hasta que el usuario apruebe las decisiones de 10.11 y la descripción de la migración 0002.

@@ -85,7 +85,11 @@ beforeAll(async () => {
   creado.adultoA = await crearUsuario("adultoA");
   const famA = await admin
     .from("familias")
-    .insert({ nombre: PREFIJO + "A", creada_por: creado.adultoA.id })
+    .insert({
+      nombre: PREFIJO + "A",
+      creada_por: creado.adultoA.id,
+      codigo: ("TST" + Math.random().toString(36).slice(2, 10)).toUpperCase(),
+    })
     .select("id")
     .single();
   if (famA.error) throw new Error("familia A: " + famA.error.message);
@@ -116,7 +120,11 @@ beforeAll(async () => {
   creado.adultoB = await crearUsuario("adultoB");
   const famB = await admin
     .from("familias")
-    .insert({ nombre: PREFIJO + "B", creada_por: creado.adultoB.id })
+    .insert({
+      nombre: PREFIJO + "B",
+      creada_por: creado.adultoB.id,
+      codigo: ("TST" + Math.random().toString(36).slice(2, 10)).toUpperCase(),
+    })
     .select("id")
     .single();
   if (famB.error) throw new Error("familia B: " + famB.error.message);

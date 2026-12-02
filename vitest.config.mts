@@ -15,5 +15,9 @@ export default defineConfig(({ mode }) => ({
     env: loadEnv(mode, process.cwd(), ""),
     testTimeout: 30000,
     hookTimeout: 60000,
+    // Los archivos de prueba corren EN SERIE (no en paralelo): varias pruebas
+    // crean usuarios en Supabase Auth y, en paralelo, harían ráfagas que chocan
+    // con el límite de frecuencia. En serie se mantienen bajo el límite.
+    fileParallelism: false,
   },
 }));
