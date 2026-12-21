@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Nunito, Atkinson_Hyperlegible, JetBrains_Mono } from "next/font/google";
+import { connection } from "next/server";
 import "./globals.css";
 
 // Títulos: Nunito (negrita). Variable para todos los pesos.
@@ -27,7 +28,14 @@ export const metadata: Metadata = {
     "Plataforma gratuita de tareas guiadas paso a paso, con un adulto acompañante.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+// La CSP con nonce (proxy.ts) exige armar cada página en el servidor en cada
+// petición: una página estática no lleva el nonce y el navegador le bloquearía
+// sus scripts. connection() hace esperar a la petición real e «instant = false»
+// le dice a Next.js que esta espera es a propósito (ruta que bloquea).
+export const instant = false;
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  await connection();
   return (
     <html
       lang="es"

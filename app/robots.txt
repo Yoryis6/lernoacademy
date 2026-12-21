@@ -1,0 +1,5 @@
+User-Agent: *
+Allow: /
+Disallow: /cuenta/
+Disallow: /ingresar/
+Disallow: /api/

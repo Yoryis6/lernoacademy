@@ -1,0 +1,218 @@
+name: Mantenimiento complementario
+
+# Complemento de mantenimiento.yml según la «Guía de pruebas y mantenimiento de sitios web»
+# (2026-12-20), adaptado a Next.js 16: la app se compila con «npm run build» y se revisa
+# corriendo «next start» en el puerto 8099 (no hay carpeta dist con páginas .html).
+#
+#   En cada envío a main y en cada solicitud de cambio:
+#     - accesibilidad   axe-core (WCAG 2.2 AA, scripts/accesibilidad.cjs) sobre la app local
+#     - buscadores      idioma, título, descripción y viewport de las páginas públicas,
+#                       y robots.txt
+#     (Las pruebas de JavaScript ya corren en pruebas.yml, con sus claves de Supabase.)
+#   Cada lunes y a mano (necesita SITIO_URL):
+#     - dominio         certificado (vence en más de 21 días), vencimiento del dominio,
+#                       SPF, DMARC, CAA, DNSSEC y dirección provisional redirigida
+#   Cada día (necesita SITIO_URL):
+#     - vigilancia      el sitio responde, y Supabase recibe actividad para que no se pause
+#
+# Variables (opcionales) en GitHub → Settings → Secrets and variables → Actions → Variables:
+#   SITIO_PROVISIONAL     dirección provisional, por ejemplo https://lernoacademy.vercel.app
+#   SUPABASE_URL          https://XXXX.supabase.co
+#   SUPABASE_PUBLICA      clave pública de Supabase (sb_publishable_…); es pública, no es secreta
+#   A11Y_MAX_ERRORES      errores de accesibilidad tolerados mientras se corrigen (por defecto 0)
+# Si algo falla en lunes, a diario o a mano, se abre una incidencia en GitHub.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "15 11 * * 1"   # lunes 6:15 a. m. hora Colombia: dominio
+    - cron: "40 12 * * *"   # todos los días 7:40 a. m. hora Colombia: vigilancia
+  workflow_dispatch:
+
+# Solo lectura para todos los trabajos; el permiso de crear incidencias lo tiene únicamente «aviso».
+permissions:
+  contents: read
+
+concurrency:
+  group: complementario-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  # Rutas que se revisan. La portada («/») todavía es la plantilla de create-next-app (texto
+  # oscuro sobre fondo negro): se agrega aquí cuando se diseñe la portada real. Anotado en
+  # docs/mantenimiento-complementario.md, «Falsos positivos».
+  RUTAS_A11Y: "cuenta/registro cuenta/estudiantes ingresar/estudiante cuenta/cambiar no-existe"
+  # Páginas públicas para buscadores (las de cuenta e ingreso son privadas, con noindex).
+  RUTAS_PUBLICAS: ""
+
+jobs:
+  # ================= EN CADA CAMBIO =================
+  accesibilidad:
+    name: Accesibilidad (WCAG 2.2 AA)
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Compilar (igual que al publicar)
+        run: npm ci && npm run build
+      # axe-core directo: cuentan solo las violaciones; lo «por revisar» se lista como aviso.
+      # WCAG 2.2 AA, celular y computador, con «reducir movimiento».
+      - name: Revisar cada ruta (axe, WCAG 2.2 AA)
+        env:
+          MAX: ${{ vars.A11Y_MAX_ERRORES || '0' }}
+        run: |
+          npm install --no-save --prefix /tmp/a11y puppeteer@26.3.0 axe-core@4.14.1
+          PORT=8099 npx next start &
+          for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:8099/ && break; sleep 1; done
+          urls=$(for p in $RUTAS_A11Y; do printf 'http://localhost:8099/%s ' "$p"; done)
+          NODE_PATH=/tmp/a11y/node_modules node scripts/accesibilidad.cjs $urls
+
+  buscadores:
+    name: Buscadores (idioma, títulos, descripciones y robots.txt)
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Compilar
+        run: npm ci && npm run build
+      - name: Revisar
+        run: |
+          PORT=8099 npx next start &
+          for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:8099/ && break; sleep 1; done
+          falta=0
+          code=$(curl -s -o robots.txt -w "%{http_code}" http://localhost:8099/robots.txt)
+          [ "$code" = "200" ] || { echo "::error::Falta robots.txt"; falta=1; }
+          for p in "" $RUTAS_PUBLICAS; do
+            html=$(curl -s "http://localhost:8099/$p")
+            echo "$html" | grep -qiE '<html[^>]* lang="es' || { echo "::error::/$p: falta lang=\"es\" en <html>"; falta=1; }
+            echo "$html" | grep -qiE '<title>[^<]{10,}</title>' || { echo "::error::/$p: falta un título de al menos 10 caracteres"; falta=1; }
+            echo "$html" | grep -qiE '<meta[^>]+name="description"' || { echo "::error::/$p: falta la descripción (meta description)"; falta=1; }
+            echo "$html" | grep -qiE '<meta[^>]+name="viewport"' || { echo "::error::/$p: falta meta viewport (celular)"; falta=1; }
+          done
+          exit $falta
+
+  # ================= CADA LUNES =================
+  dominio:
+    name: Dominio, certificado y correo
+    if: (github.event.schedule == '15 11 * * 1' || github.event_name == 'workflow_dispatch') && vars.SITIO_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar
+        env:
+          SITIO: ${{ vars.SITIO_URL }}
+          RAIZ_VAR: ${{ vars.DOMINIO_RAIZ }}
+          PROVISIONAL: ${{ vars.SITIO_PROVISIONAL }}
+        run: |
+          falta=0
+          HOST=$(echo "$SITIO" | sed -E 's#https?://##; s#/.*##')
+          RAIZ="${RAIZ_VAR:-${HOST#www.}}"
+          # Dirección provisional (vercel.app, pages.dev…): el dominio no es del proyecto, así que no se
+          # revisan su vencimiento ni sus registros de correo, CAA o DNSSEC (2026-12-20).
+          PROPIO=1
+          if echo "$RAIZ" | grep -qiE '\.(vercel\.app|pages\.dev|netlify\.app|github\.io)$'; then
+            PROPIO=0
+            echo "::notice::$RAIZ es una dirección provisional: se omiten vencimiento, SPF, DMARC, CAA y DNSSEC hasta tener dominio propio"
+          fi
+          # Certificado: debe vencer en más de 21 días.
+          fin=$(echo | openssl s_client -servername "$HOST" -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
+          if [ -z "$fin" ]; then echo "::error::No se pudo leer el certificado de $HOST"; falta=1
+          else
+            dias=$(( ( $(date -d "$fin" +%s) - $(date +%s) ) / 86400 ))
+            echo "Certificado vence en $dias días ($fin)"
+            [ "$dias" -gt 21 ] || { echo "::error::El certificado vence en $dias días"; falta=1; }
+          fi
+          if [ "$PROPIO" = 1 ]; then
+          # Vencimiento del dominio (RDAP): aviso si faltan menos de 45 días.
+          venc=$(curl -sL "https://rdap.org/domain/$RAIZ" | jq -r '.events[]? | select(.eventAction=="expiration") | .eventDate' 2>/dev/null | head -1)
+          if [ -n "$venc" ]; then
+            d=$(( ( $(date -d "$venc" +%s) - $(date +%s) ) / 86400 ))
+            echo "Dominio $RAIZ vence en $d días ($venc)"
+            [ "$d" -gt 45 ] || echo "::warning::El dominio $RAIZ vence en $d días: confirmar la renovación automática"
+          else
+            echo "::notice::No se pudo consultar el vencimiento de $RAIZ (revisarlo en el registrador)"
+          fi
+          # Correo: SPF y DMARC evitan que alguien envíe correos falsos con el dominio.
+          dig +short TXT "$RAIZ" | grep -qi "v=spf1" || { echo "::error::Falta el registro SPF (TXT v=spf1 …) en $RAIZ"; falta=1; }
+          dig +short TXT "_dmarc.$RAIZ" | grep -qi "v=DMARC1" || { echo "::error::Falta el registro DMARC (_dmarc.$RAIZ)"; falta=1; }
+          dig +short TXT "_dmarc.$RAIZ" | grep -qi "p=none" && echo "::warning::DMARC está en p=none: subirlo a quarantine o reject"
+          # CAA y DNSSEC: recomendados (solo avisan).
+          [ -n "$(dig +short CAA "$RAIZ")" ] || echo "::warning::Sin registro CAA en $RAIZ (recomendado)"
+          [ -n "$(dig +short DS "$RAIZ")" ] || echo "::warning::DNSSEC no está activo en $RAIZ (recomendado)"
+          fi
+          # Dirección provisional: debe redirigir a la oficial o no dejarse indexar.
+          if [ -n "$PROVISIONAL" ]; then
+            P=$(curl -sI "$PROVISIONAL" | tr -d '\r')
+            if echo "$P" | grep -qi "^location:.*${HOST}"; then echo "La dirección provisional redirige a $HOST"
+            elif echo "$P" | grep -qi "^x-robots-tag:.*noindex"; then echo "La dirección provisional no se deja indexar"
+            else echo "::error::$PROVISIONAL ni redirige a $HOST ni lleva noindex (contenido duplicado en Google)"; falta=1; fi
+          fi
+          exit $falta
+
+  # ================= CADA DÍA =================
+  vigilancia:
+    name: Sitio en línea y Supabase activo
+    if: (github.event.schedule == '40 12 * * *' || github.event_name == 'workflow_dispatch') && vars.SITIO_URL != ''
+    runs-on: ubuntu-latest
+    env:
+      SITIO: ${{ vars.SITIO_URL }}
+      SB_URL: ${{ vars.SUPABASE_URL }}
+      SB_KEY: ${{ vars.SUPABASE_PUBLICA }}
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - name: El sitio responde
+        run: |
+          code=$(curl -sL -o /dev/null -w "%{http_code}" --max-time 30 "$SITIO")
+          echo "Respuesta de $SITIO: $code"
+          [ "$code" = "200" ] || { echo "::error::$SITIO respondió $code"; exit 1; }
+      - name: Actividad en Supabase (el plan gratis pausa tras 7 días sin uso)
+        run: |
+          hecho=0
+          if [ -n "$SB_URL" ] && [ -n "$SB_KEY" ]; then
+            c=$(curl -s -o /dev/null -w "%{http_code}" "${SB_URL%/}/auth/v1/health" -H "apikey: $SB_KEY")
+            echo "Supabase Auth respondió $c"; [ "$c" = "200" ] || { echo "::error::Supabase no responde ($c)"; exit 1; }
+            hecho=1
+          fi
+          if [ -n "$DB_URL" ]; then
+            psql "$DB_URL" -X -t -A -c "select 'base de datos activa', now();"
+            hecho=1
+          fi
+          [ "$hecho" = 1 ] || echo "::notice::Sin SUPABASE_URL/SUPABASE_PUBLICA ni SUPABASE_DB_URL: no se revisa Supabase"
+
+  # ================= AVISO =================
+  aviso:
+    name: Abrir incidencia si algo falló
+    needs: [accesibilidad, buscadores, dominio, vigilancia]
+    if: always() && github.event_name != 'pull_request' && contains(toJSON(needs.*.result), 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write   # para abrir la incidencia si algo falló
+    steps:
+      - name: Crear incidencia (una sola abierta a la vez)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titulo="Mantenimiento complementario con fallos"
+          abierta=$(gh issue list --repo "${{ github.repository }}" --state open --search "in:title \"$titulo\"" --json number -q '.[0].number')
+          cuerpo="Revisar: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "$abierta" ]; then
+            gh issue comment "$abierta" --repo "${{ github.repository }}" --body "$(date +%F): $cuerpo"
+          else
+            gh issue create --repo "${{ github.repository }}" --title "$titulo" --body "$cuerpo"
+          fi

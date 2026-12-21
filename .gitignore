@@ -43,3 +43,5 @@ Thumbs.db
 # Supabase (claves y temporales locales)
 .branches
 .temp
+.claude/settings.local.json
+.serena/

@@ -13,6 +13,12 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
   ]),
+  // Los scripts .cjs de mantenimiento (scripts/accesibilidad.cjs) corren con
+  // Node en CommonJS: ahí require() es lo correcto.
+  {
+    files: ["**/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
 ]);
 
 export default eslintConfig;

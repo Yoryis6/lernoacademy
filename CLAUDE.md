@@ -174,3 +174,20 @@ Plan del sitio web en siete pasos: 1) plano del sitio (hecho, resumido en la sec
   3. **Auditoría de `seguridad`** sin hallazgos críticos (rutas, claves, RLS y manejo de sesión).
   4. **Cierre con `qa`:** completar `docs/EVIDENCIAS/etapa-0.md` y marcarlo «Aprobado».
 - **Por definir con el usuario:** dominio y marca; edad mínima (propuesta: 10 años); límite diario (propuesta: 15); proveedor de IA de la Fase 2; servidor de correo propio para la Fase 2 (p. ej. Brevo).
+
+## Herramientas del kit
+- Antes de escribir código con cualquier librería externa, consulta su documentación actual con context7.
+- Para buscar funciones y referencias usa serena (solo lectura) en vez de leer archivos completos.
+- Para probar páginas usa playwright: ábrelas, revisa la consola y los errores.
+- Antes de cada commit muestra la lista de archivos y corre una revisión de código.
+- Si una herramienta no está disponible, usa Grep, Read o búsqueda web y avísalo en la respuesta.
+---
+
+## MANTENIMIENTO SEGÚN LA GUÍA DEL 2026-12-20 — ESTADO: ACTIVO
+Activado el 2026-12-20 (respuesta del usuario: «Activar todo ya»), con el mismo nivel de seguridad que TYGUAS y la plantilla de sitios, adaptado a Next.js 16. Guía completa: `docs/mantenimiento-complementario.md`.
+- **Flujos:** `pruebas.yml` (ESLint y Vitest), `mantenimiento.yml` (compilación y cabeceras de la app local, Semgrep, Gitleaks, `npm audit`, RLS y `supabase/verificaciones/permisos_tablas.sql`, respaldo cifrado y, con `SITIO_URL`, Lighthouse, cabeceras en vivo, TLS y OWASP ZAP) y `mantenimiento-complementario.yml` (accesibilidad con axe-core sobre `next start`, buscadores y, con `SITIO_URL`, dominio y vigilancia diaria). Acciones fijadas por huella y Dependabot mensual (acciones y npm, espera de 7 días).
+- **CSP con nonce** en `proxy.ts` (nonce nuevo en cada petición, `'strict-dynamic'`, sin `unsafe-inline`; Supabase en `connect-src`: **todo servicio externo nuevo se suma ahí**). Por eso todas las páginas se arman en el servidor: `await connection()` e `instant = false` en `app/layout.tsx` (una página estática no lleva el nonce y el navegador le bloquea los scripts). **No usar `style=""`** en componentes: la CSP los bloquea; usar clases de Tailwind. Las demás cabeceras (HSTS, nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP) y `noindex` de `/cuenta`, `/ingresar` y `/api` están en `next.config.ts`; `app/robots.txt` las excluye de los buscadores. Página 404 propia en español (`app/not-found.tsx`).
+- La portada (`/`) todavía es la plantilla de `create-next-app` y queda fuera de la revisión de accesibilidad hasta que se diseñe (anotado en «Falsos positivos»); al diseñarla, agregarla a `RUTAS_A11Y` en `mantenimiento-complementario.yml`.
+- **Meta:** Lighthouse 100, cero errores WCAG 2.2 AA, cero vulnerabilidades altas, cabeceras y TLS en A o A+. Los mínimos de `lighthouserc.json` son un piso: no se bajan sin permiso del usuario. Si un flujo sale en rojo, corregirlo es prioridad; nunca se «arregla» quitando una revisión o agregando una excepción sin anotarla en «Falsos positivos».
+- **Pendiente del usuario:** el proyecto de Supabase `lernoacademy` está **pausado** (plan gratis, sin uso desde el 2/12/2026) y por eso fallan las pruebas de Vitest; reactivarlo desde el panel de Supabase. Al publicar: variables `SITIO_URL`, `SITIO_PROVISIONAL`, `SUPABASE_URL`, `SUPABASE_PUBLICA`, `PAGINAS_PRIVADAS` y secretos `SUPABASE_DB_URL` y `RESPALDO_CLAVE` (sección 3 de la guía). **Antes de crear variables o secretos de GitHub o de cambiar Supabase, preguntar al usuario y esperar su «sí»; los secretos los pone solo el usuario.**
+- `AGENTS.md` de este proyecto son las reglas de Next.js para agentes (lo escribe `next dev`), no una copia de este archivo.
