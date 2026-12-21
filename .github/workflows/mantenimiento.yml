@@ -10,7 +10,9 @@ name: Mantenimiento automatico
 #   PAGINAS_PRIVADAS    rutas privadas separadas por espacio, por ejemplo "cuenta/registro"
 #   PAGINAS_LIGHTHOUSE  rutas a medir además de Inicio
 # Secretos: NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (ya existen para
-# pruebas.yml), SUPABASE_DB_URL (cadena «Session pooler») y RESPALDO_CLAVE.
+# pruebas.yml), SUPABASE_DB_URL (cadena «Session pooler») y RESPALDO_CLAVE. GitHub no les pasa los
+# secretos a las solicitudes de Dependabot: ahí la app se compila con una URL y una clave pública de
+# ejemplo (no son secretas y estas revisiones no hablan con Supabase).
 # Sin SITIO_URL o sin los secretos, esas revisiones se saltan solas (no fallan).
 #
 # - En cada envío a main y en cada solicitud de cambio: compilación, cabeceras de la app local,
@@ -48,8 +50,8 @@ jobs:
     name: Compilación y cabeceras de seguridad (app local)
     runs-on: ubuntu-latest
     env:
-      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://ejemplo.supabase.co' }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ejemplo' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
